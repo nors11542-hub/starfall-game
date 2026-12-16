@@ -1,9 +1,12 @@
-const CACHE_NAME = 'starfall-v1';
+const CACHE_NAME = 'starfall v2';
 const ASSETS = [
-  '/',
-  '/index.html',
-  '/manifest.json'
+  '/starfall-game/',
+  '/starfall-game/index.html',
+  '/starfall-game/manifest.json',
+  '/starfall-game/icon-192.png',
+  '/starfall-game/icon-512.png'
 ];
+
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
