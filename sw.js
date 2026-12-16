@@ -1,4 +1,4 @@
-const CACHE_NAME = 'starfall v3';
+const CACHE_NAME = 'starfall v4';
 const ASSETS = [
   '/starfall-game/',
   '/starfall-game/index.html',
