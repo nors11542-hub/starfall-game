@@ -62,6 +62,7 @@
     .stage-val { color: #00f5d4; }
     .coins-val { color: #ffd166; }
     .weapon-val { color: #ff9e00; }
+    .boost-val { color: #38bdf8; }
 
     #boss-bar-wrap {
       position: fixed;
@@ -166,6 +167,7 @@
     <div class="hud-box">🚀 المرحلة <span class="stage-val" id="stageText">1</span></div>
     <div class="hud-box">🪙 <span class="coins-val" id="coinsText">0</span></div>
     <div class="hud-box">🔫 <span class="weapon-val" id="weaponText">أساسي</span></div>
+    <div class="hud-box" id="boostBox" style="display:none;">⚔️ <span class="boost-val" id="boostText">0ث</span></div>
     <button class="hud-box" id="soundToggle" type="button" title="الصوت">🔊</button>
   </div>
 
@@ -181,7 +183,7 @@
     <p>
       حرّك مركبتك الفضائية في جميع الاتجاهات بالسحب على الشاشة أو الأسهم/WASD.<br/>
       التقط صناديق الذخائر: <strong>ليزر</strong>، <strong>رشاش</strong>، و<strong>عنقودي</strong>!<br/>
-      المرحلة 2: قنابل • المرحلة 3: طائرات معادية • المرحلة 4: وحش • المرحلة 5+: تصاعد مستمر!
+      في المرحلة 4 يتم تعزيز الذخيرة وقوة الضربات تلقائياً لمواجهة الوحش.
     </p>
     <button class="btn-neon" id="startBtn">ابدأ الرحلة</button>
   </div>
@@ -196,6 +198,8 @@
     const stageText = document.getElementById('stageText');
     const coinsText = document.getElementById('coinsText');
     const weaponText = document.getElementById('weaponText');
+    const boostBox = document.getElementById('boostBox');
+    const boostText = document.getElementById('boostText');
     const soundToggle = document.getElementById('soundToggle');
     const bossBarWrap = document.getElementById('boss-bar-wrap');
     const bossFill = document.getElementById('boss-fill');
@@ -204,7 +208,6 @@
     const overlay = document.getElementById('overlay');
     const startBtn = document.getElementById('startBtn');
 
-    // ========== نظام الصوتيات المدمج (Web Audio API) ==========
     let audioCtx = null;
     let soundEnabled = true;
 
@@ -287,7 +290,6 @@
       soundToggle.textContent = soundEnabled ? '🔊' : '🔇';
     });
 
-    // ========== إعدادات الشاشة واللعبة ==========
     let width, height;
     function resize() {
       width = canvas.width = window.innerWidth;
@@ -305,9 +307,9 @@
     let coins = 0;
     let stageProgress = 0;
     let bossSpawnedInStage4 = false;
+    let stage4BoostTimer = 0;
     let bannerTimer = 0;
 
-    // أنواع الذخائر: 'basic' | 'laser' | 'rapid' | 'cluster'
     let weaponType = 'basic';
     let weaponTimer = 0;
 
@@ -368,17 +370,22 @@
     let ammoDrops = [];
     let boss = null;
 
+    function isStage4PowerActive() {
+      return stage === 4 || stage4BoostTimer > 0;
+    }
+
     function showBanner(text) {
       banner.textContent = text;
       banner.style.opacity = '1';
-      bannerTimer = 2.0;
+      bannerTimer = 2.2;
     }
 
     function getWeaponLabel() {
-      if (weaponType === 'laser') return `ليزر (${Math.ceil(weaponTimer)}ث)`;
-      if (weaponType === 'rapid') return `رشاش (${Math.ceil(weaponTimer)}ث)`;
-      if (weaponType === 'cluster') return `عنقودي (${Math.ceil(weaponTimer)}ث)`;
-      return 'أساسي';
+      const prefix = isStage4PowerActive() ? '⚡' : '';
+      if (weaponType === 'laser') return `${prefix}ليزر (${Math.ceil(weaponTimer)}ث)`;
+      if (weaponType === 'rapid') return `${prefix}رشاش (${Math.ceil(weaponTimer)}ث)`;
+      if (weaponType === 'cluster') return `${prefix}عنقودي (${Math.ceil(weaponTimer)}ث)`;
+      return isStage4PowerActive() ? 'أساسي ×2' : 'أساسي';
     }
 
     function updateHud() {
@@ -390,7 +397,14 @@
       if (weaponType === 'laser') weaponText.style.color = '#00f5d4';
       else if (weaponType === 'rapid') weaponText.style.color = '#ff9e00';
       else if (weaponType === 'cluster') weaponText.style.color = '#f72585';
-      else weaponText.style.color = '#cbd5e1';
+      else weaponText.style.color = isStage4PowerActive() ? '#38bdf8' : '#cbd5e1';
+
+      if (stage4BoostTimer > 0) {
+        boostBox.style.display = 'flex';
+        boostText.textContent = `${Math.ceil(stage4BoostTimer)}ث`;
+      } else {
+        boostBox.style.display = 'none';
+      }
 
       if (boss && boss.hp > 0) {
         bossBarWrap.style.display = 'flex';
@@ -406,6 +420,7 @@
       coins = 0;
       stageProgress = 0;
       bossSpawnedInStage4 = false;
+      stage4BoostTimer = 0;
       weaponType = 'basic';
       weaponTimer = 0;
       player.hp = 100;
@@ -458,7 +473,7 @@
 
     function activateWeapon(type) {
       weaponType = type;
-      weaponTimer = 10;
+      weaponTimer = stage === 4 ? 13 : 10;
       sfx.pickup();
       const names = {
         laser: '⚡ تم التقاط ذخيرة الليزر!',
@@ -470,50 +485,63 @@
     }
 
     function firePlayerWeapon() {
+      const boosted = isStage4PowerActive();
+      const dmgMult = boosted ? 2 : 1;
+
       if (weaponType === 'laser') {
-        shootTimer = 0.18;
+        shootTimer = boosted ? 0.14 : 0.18;
         bullets.push({
           x: player.x,
           y: player.y - 26,
           vx: 0,
-          vy: -880,
-          r: 6,
-          dmg: 2,
+          vy: -940,
+          r: boosted ? 8 : 6,
+          dmg: (2 * dmgMult) + (boosted ? 1 : 0),
           kind: 'laser'
         });
+        if (boosted) {
+          bullets.push({ x: player.x - 18, y: player.y - 14, vx: 0, vy: -900, r: 5, dmg: 2, kind: 'laser' });
+          bullets.push({ x: player.x + 18, y: player.y - 14, vx: 0, vy: -900, r: 5, dmg: 2, kind: 'laser' });
+        }
         sfx.shootLaser();
       } else if (weaponType === 'rapid') {
-        shootTimer = 0.1;
+        shootTimer = boosted ? 0.075 : 0.1;
         const spread = (Math.random() - 0.5) * 90;
         bullets.push({
           x: player.x + (Math.random() < 0.5 ? -14 : 14),
           y: player.y - 12,
           vx: spread,
-          vy: -700,
-          r: 4,
-          dmg: 1,
+          vy: -760,
+          r: 4.5,
+          dmg: 1 * dmgMult,
           kind: 'rapid'
         });
+        if (boosted) {
+          bullets.push({ x: player.x, y: player.y - 22, vx: 0, vy: -800, r: 4.5, dmg: 2, kind: 'rapid' });
+        }
         sfx.shootRapid();
       } else if (weaponType === 'cluster') {
-        shootTimer = 0.34;
-        const angles = [-0.36, -0.18, 0, 0.18, 0.36];
+        shootTimer = boosted ? 0.26 : 0.34;
+        const angles = boosted ? [-0.45, -0.26, -0.1, 0, 0.1, 0.26, 0.45] : [-0.36, -0.18, 0, 0.18, 0.36];
         for (const a of angles) {
           bullets.push({
             x: player.x,
             y: player.y - 18,
-            vx: Math.sin(a) * 620,
-            vy: -Math.cos(a) * 620,
-            r: 5,
-            dmg: 1,
+            vx: Math.sin(a) * 660,
+            vy: -Math.cos(a) * 660,
+            r: boosted ? 6 : 5,
+            dmg: 1 * dmgMult,
             kind: 'cluster'
           });
         }
         sfx.shootCluster();
       } else {
-        shootTimer = 0.24;
-        bullets.push({ x: player.x - 16, y: player.y - 8, vx: 0, vy: -640, r: 4, dmg: 1, kind: 'basic' });
-        bullets.push({ x: player.x + 16, y: player.y - 8, vx: 0, vy: -640, r: 4, dmg: 1, kind: 'basic' });
+        shootTimer = boosted ? 0.18 : 0.24;
+        bullets.push({ x: player.x - 16, y: player.y - 8, vx: 0, vy: -680, r: 4.5, dmg: 1 * dmgMult, kind: 'basic' });
+        bullets.push({ x: player.x + 16, y: player.y - 8, vx: 0, vy: -680, r: 4.5, dmg: 1 * dmgMult, kind: 'basic' });
+        if (boosted) {
+          bullets.push({ x: player.x, y: player.y - 24, vx: 0, vy: -740, r: 5.5, dmg: 2, kind: 'laser' });
+        }
         sfx.shootBasic();
       }
     }
@@ -582,7 +610,7 @@
 
     function spawnBossStage4() {
       bossSpawnedInStage4 = true;
-      bossLabel.textContent = '⚠️ وحش المرحلة الرابعة - اقضِ عليه للانتقال للمرحلة 5!';
+      bossLabel.textContent = '⚠️ وحش المرحلة الرابعة - ذخيرتك معززة ×2!';
       const maxHp = 95;
       boss = {
         x: width * 0.5,
@@ -594,8 +622,9 @@
         maxHp,
         fireTimer: 0.9
       };
+      spawnAmmoDrop(width * 0.5, 40);
       sfx.bomb();
-      showBanner('⚠️ ظهر وحش المرحلة الرابعة!');
+      showBanner('⚠️ ظهر الوحش + تعزيز ذخيرة المرحلة 4!');
       updateHud();
     }
 
@@ -614,23 +643,33 @@
       bossSpawnedInStage4 = false;
       player.hp = Math.min(100, player.hp + 15);
       sfx.stageUp();
-      updateHud();
 
       if (stage === 2) {
         showBanner('المرحلة 2 - احذر القنابل المتفجرة!');
       } else if (stage === 3) {
         showBanner('المرحلة 3 - طائرات معادية قادمة!');
       } else if (stage === 4) {
-        showBanner('المرحلة 4 - استعد للوحش!');
+        stage4BoostTimer = 14;
+        if (weaponType === 'basic') {
+          weaponType = 'laser';
+          weaponTimer = 12;
+        }
+        showBanner('⚡ المرحلة 4 - قوة الذخيرة والضربات مضاعفة!');
       } else {
         showBanner(`المرحلة ${stage} - سرب طائرات متصاعد!`);
       }
+      updateHud();
     }
 
     function update(dt) {
       if (bannerTimer > 0) {
         bannerTimer -= dt;
         if (bannerTimer <= 0) banner.style.opacity = '0';
+      }
+
+      if (stage4BoostTimer > 0) {
+        stage4BoostTimer = Math.max(0, stage4BoostTimer - dt);
+        updateHud();
       }
 
       if (weaponType !== 'basic') {
@@ -728,7 +767,7 @@
       spawnAmmoTimer -= dt;
       if (spawnAmmoTimer <= 0) {
         spawnAmmoDrop();
-        spawnAmmoTimer = 5.5;
+        spawnAmmoTimer = stage === 4 ? 3.8 : 5.5;
       }
 
       for (let i = bullets.length - 1; i >= 0; i--) {
@@ -749,7 +788,7 @@
             if (mt.hp <= 0) {
               coins += 2;
               sfx.destroy();
-              if (Math.random() < 0.25) spawnAmmoDrop(mt.x, mt.y);
+              if (Math.random() < (stage === 4 ? 0.35 : 0.25)) spawnAmmoDrop(mt.x, mt.y);
               else if (Math.random() < 0.35) spawnCoin(mt.x, mt.y);
               meteors.splice(m, 1);
             } else {
@@ -969,14 +1008,23 @@
     function drawSpaceship(x, y, thrust) {
       const flicker = Math.sin(performance.now() * 0.04) * 5;
       const flameLen = (thrust ? 26 : 14) + flicker;
+      const boosted = isStage4PowerActive();
 
       ctx.save();
       ctx.translate(x, y);
 
+      if (boosted) {
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.75)';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.arc(0, 0, 34 + Math.sin(performance.now() * 0.012) * 3, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
       for (const ox of [-9, 9]) {
         const grad = ctx.createLinearGradient(ox, 16, ox, 16 + flameLen);
         grad.addColorStop(0, '#ffffff');
-        grad.addColorStop(0.35, '#00f5d4');
+        grad.addColorStop(0.35, boosted ? '#38bdf8' : '#00f5d4');
         grad.addColorStop(1, 'rgba(0, 120, 255, 0)');
         ctx.fillStyle = grad;
         ctx.beginPath();
@@ -1071,7 +1119,6 @@
         ctx.restore();
       }
 
-      // رسم صناديق الذخائر (ليزر / رشاش / عنقودي)
       for (const a of ammoDrops) {
         const colors = {
           laser: { bg: '#00f5d4', tag: 'L' },
@@ -1178,7 +1225,6 @@
         ctx.restore();
       }
 
-      // رسم طلقات اللاعب حسب نوع الذخيرة
       for (const b of bullets) {
         ctx.save();
         if (b.kind === 'laser') {
